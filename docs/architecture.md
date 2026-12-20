@@ -6,17 +6,41 @@ The [Hostinger frontend and AWS backend deployment](student-deployment-architect
 
 When a candidate starts an interview in the planned deployment, their connection is routed through a load balancer to one of several backend servers. Each server handles a portion of the live sessions. More backend servers can be added as demand grows, guided by active connections, memory use and response delays. Existing WebSocket sessions remain attached to their assigned server while additional servers accept new sessions.
 
+The integrated view connects this scaling flow to PostgreSQL recovery checkpoints, planned Redis admission, Gnani speech, ADK/OpenAI reasoning, GitHub project analysis and separate report/email workers. Live audio stays in bounded memory queues and is not recorded.
+
 ```mermaid
-flowchart LR
-  Candidate[Candidate starts interview] --> LB[Load balancer]
-  LB --> A[Backend server 1: live sessions]
-  LB --> B[Backend server 2: live sessions]
-  LB --> C[Additional backend servers as demand grows]
-  A -.-> M[Monitor active connections, memory and response delays]
-  B -.-> M
-  C -.-> M
-  M --> S[Scaling decisions: add backend capacity]
-  S -.-> C
+flowchart TB
+  Candidate[Candidate browser] -->|HTTPS website| Frontend[Next.js frontend on Hostinger]
+  Candidate <-->|HTTPS and WebSocket voice| ALB[AWS Application Load Balancer]
+
+  subgraph API[FastAPI backend servers]
+    API1[Backend server 1: live sessions]
+    API2[Backend server 2: live sessions]
+    API3[Additional backend servers as demand grows]
+  end
+
+  ALB <--> API1
+  ALB <--> API2
+  ALB <--> API3
+
+  API <--> Redis[(Redis: planned shared admission and coordination)]
+  API --> PG[(PostgreSQL: confirmed answers and checkpoints)]
+  API <-->|Streamed audio| Gnani[Gnani STT and TTS]
+  API --> ADK[Google ADK interview agent]
+  ADK --> OpenAI[OpenAI reasoning]
+  API --> GitHub[GitHub project analysis]
+
+  API --> Jobs[Durable report and email jobs]
+  Jobs --> Worker[Separate background workers]
+  Worker --> PG
+  Worker --> OpenAI
+  Worker --> Email[Resend email delivery]
+
+  API1 -.-> Metrics[Monitor active connections, memory and response delays]
+  API2 -.-> Metrics
+  API3 -.-> Metrics
+  Metrics --> Scale[Scaling decisions: add backend capacity]
+  Scale -.-> API3
 ```
 
 This scalable architecture roadmap targets 10,000 concurrent interview users. That capacity remains unverified; shared admission, worker separation, database and provider capacity, and load testing are required before claiming it.

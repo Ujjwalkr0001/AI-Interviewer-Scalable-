@@ -68,33 +68,37 @@ The planned architecture targets 10,000 concurrent interview users. When a candi
 
 ```mermaid
 flowchart TB
-  Browser[Browser: frontend loaded from Hostinger]
-  ALB[AWS Application Load Balancer: api.example.com]
+  Candidate[Candidate browser] -->|HTTPS website| Frontend[Next.js frontend on Hostinger]
+  Candidate <-->|HTTPS and WebSocket voice| ALB[AWS Application Load Balancer]
+
   subgraph API[FastAPI backend servers]
     API1[Backend server 1: live sessions]
     API2[Backend server 2: live sessions]
     API3[Additional backend servers as demand grows]
   end
-  Metrics[Monitor active connections, memory and response delays]
-  Scale[Scaling decisions: add backend capacity]
-  Redis[(Shared Redis: future global admission and transient coordination)]
-  PG[(Shared PostgreSQL)]
-  Worker[Separate durable report/email workers]
-  Providers[Gnani STT/TTS and OpenAI]
-  Browser <--> ALB
+
   ALB <--> API1
   ALB <--> API2
   ALB <--> API3
-  API1 -.-> Metrics
+
+  API <--> Redis[(Redis: planned shared admission and coordination)]
+  API --> PG[(PostgreSQL: confirmed answers and checkpoints)]
+  API <-->|Streamed audio| Gnani[Gnani STT and TTS]
+  API --> ADK[Google ADK interview agent]
+  ADK --> OpenAI[OpenAI reasoning]
+  API --> GitHub[GitHub project analysis]
+
+  API --> Jobs[Durable report and email jobs]
+  Jobs --> Worker[Separate background workers]
+  Worker --> PG
+  Worker --> OpenAI
+  Worker --> Email[Resend email delivery]
+
+  API1 -.-> Metrics[Monitor active connections, memory and response delays]
   API2 -.-> Metrics
   API3 -.-> Metrics
-  Metrics --> Scale
+  Metrics --> Scale[Scaling decisions: add backend capacity]
   Scale -.-> API3
-  API <--> Redis
-  API --> PG
-  API <--> Providers
-  Worker --> PG
-  Worker --> Providers
 ```
 
 Before enabling replicas, implement shared admission, move jobs out of API startup and add durable job claims for invitations as well as reports. Keep PostgreSQL authoritative for session ownership and confirmed progress. A socket stays attached to its accepting server; new/recovered sockets can reach another server using saved state. Configure heartbeats, connection draining and proxy idle timeouts. ALB supports WebSockets natively. [AWS ALB support](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html).

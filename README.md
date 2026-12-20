@@ -8,17 +8,41 @@ elevateBox has a scalable architecture roadmap targeting **10,000 concurrent int
 
 Monitoring tracks active connections, memory use and response delays to guide when to add backend capacity. Each live WebSocket stays connected to its assigned server; added servers accept new sessions.
 
+The combined diagram also shows the interview services behind those servers: PostgreSQL for confirmed answers and recovery checkpoints, planned Redis coordination, Gnani speech recognition and synthesis, ADK/OpenAI reasoning, GitHub project analysis, and separate report and email workers. Live audio passes through bounded memory queues without being saved as a recording.
+
 ```mermaid
-flowchart LR
-  Candidate[Candidate starts interview] --> LB[Load balancer]
-  LB --> A[Backend server 1: live sessions]
-  LB --> B[Backend server 2: live sessions]
-  LB --> C[Additional backend servers as demand grows]
-  A -.-> M[Monitor active connections, memory and response delays]
-  B -.-> M
-  C -.-> M
-  M --> S[Scaling decisions: add backend capacity]
-  S -.-> C
+flowchart TB
+  Candidate[Candidate browser] -->|HTTPS website| Frontend[Next.js frontend on Hostinger]
+  Candidate <-->|HTTPS and WebSocket voice| ALB[AWS Application Load Balancer]
+
+  subgraph API[FastAPI backend servers]
+    API1[Backend server 1: live sessions]
+    API2[Backend server 2: live sessions]
+    API3[Additional backend servers as demand grows]
+  end
+
+  ALB <--> API1
+  ALB <--> API2
+  ALB <--> API3
+
+  API <--> Redis[(Redis: planned shared admission and coordination)]
+  API --> PG[(PostgreSQL: confirmed answers and checkpoints)]
+  API <-->|Streamed audio| Gnani[Gnani STT and TTS]
+  API --> ADK[Google ADK interview agent]
+  ADK --> OpenAI[OpenAI reasoning]
+  API --> GitHub[GitHub project analysis]
+
+  API --> Jobs[Durable report and email jobs]
+  Jobs --> Worker[Separate background workers]
+  Worker --> PG
+  Worker --> OpenAI
+  Worker --> Email[Resend email delivery]
+
+  API1 -.-> Metrics[Monitor active connections, memory and response delays]
+  API2 -.-> Metrics
+  API3 -.-> Metrics
+  Metrics --> Scale[Scaling decisions: add backend capacity]
+  Scale -.-> API3
 ```
 
 **Deployment status:** this diagram shows the planned scaling architecture. The current deployment uses one EC2 instance and one API process. The repository admission limit is ten; the last recorded live limit is three pending a backend restart. Supporting 10,000 concurrent interviews still requires shared admission, separate durable workers, sufficient database and provider capacity, and load testing. It is a design target, not verified capacity. See the [architecture and scaling roadmap](docs/architecture.md) for details.
