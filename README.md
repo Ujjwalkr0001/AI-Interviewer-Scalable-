@@ -8,7 +8,7 @@ elevateBox has a scalable architecture roadmap targeting **10,000 concurrent int
 
 Monitoring tracks active connections, memory use and response delays to guide when to add backend capacity. Each live WebSocket stays connected to its assigned server; added servers accept new sessions.
 
-The combined diagram also shows the interview services behind those servers: PostgreSQL for confirmed answers and recovery checkpoints, planned Redis coordination, Gnani speech recognition and synthesis, ADK/OpenAI reasoning, GitHub project analysis, and separate report and email workers. Live audio passes through bounded memory queues without being saved as a recording.
+The combined diagram also shows the interview services behind those servers: PostgreSQL for confirmed answers and recovery checkpoints, planned Redis coordination, Gnani speech recognition and synthesis, ADK/OpenAI reasoning, GitHub project analysis, and separate report workers. Live audio passes through bounded memory queues without being saved as a recording.
 
 ```mermaid
 flowchart TB
@@ -32,11 +32,10 @@ flowchart TB
   ADK --> OpenAI[OpenAI reasoning]
   API --> GitHub[GitHub project analysis]
 
-  API --> Jobs[Durable report and email jobs]
+  API --> Jobs[Durable report jobs]
   Jobs --> Worker[Separate background workers]
   Worker --> PG
   Worker --> OpenAI
-  Worker --> Email[Resend email delivery]
 
   API1 -.-> Metrics[Monitor active connections, memory and response delays]
   API2 -.-> Metrics
@@ -82,7 +81,7 @@ The Compose file provides PostgreSQL, the API and frontend, with Redis behind an
 
 This checkout's local `.env` sets `FRONTEND_PORT=3100` because another Docker application reserves port 3000. Its running Compose frontend is at http://localhost:3100. The backend remains at http://localhost:8000. Changing `FRONTEND_PORT` also updates the backend's allowed frontend origin and invitation links.
 
-The current checkout has `DEV_PROVIDERS=0` and server-side Gnani, OpenAI and Google client credentials configured. Speech and reasoning use live providers. Development cookie sign-in remains available for isolated workflow checks. Email delivery is pending Resend configuration.
+The current checkout has `DEV_PROVIDERS=0` and server-side Gnani, OpenAI and Google client credentials configured. Speech and reasoning use live providers. Development cookie sign-in remains available for isolated workflow checks. Interview links can be shared manually; email delivery is outside the project scope.
 
 The API creates tables automatically in development. For a fresh managed database, run migrations before starting the service. An existing database whose tables were created automatically needs its schema checked before adopting the Alembic baseline with `alembic stamp head` and `alembic check`.
 
@@ -97,7 +96,7 @@ $env:DATABASE_URL='postgresql+psycopg://user:password@host/elevatebox'
 
 ## Configure real integrations
 
-Set `DEV_PROVIDERS=0` in the backend environment to activate the real speech, reasoning and email paths. Credentials stay on the server.
+Set `DEV_PROVIDERS=0` in the backend environment to activate the real speech and reasoning paths. Credentials stay on the server.
 
 | Integration | Settings and behaviour |
 | --- | --- |
@@ -105,7 +104,6 @@ Set `DEV_PROVIDERS=0` in the backend environment to activate the real speech, re
 | Gnani | Set `GNANI_STT_API_KEY` and `GNANI_TTS_API_KEY`, or a shared `GNANI_API_KEY`. Service-specific keys take precedence. `GNANI_TTS_VOICE` and `GNANI_LANGUAGE` select speech settings. Prisma STT receives mono PCM16 at 16 kHz. Timbre TTS streams raw PCM back through the server. A provider stream is renewed before its session limit. |
 | Google | Register a web OAuth client with `GOOGLE_REDIRECT_URI`. Set the client ID and secret. The callback validates state, nonce, signature, audience and verified email. |
 | Recruiter access | Any verified Google account choosing Recruiter can sign in. Its first sign-in creates a private workspace tied to the Google account identity; a shared email domain does not share interviews. The workspace name defaults to the recruiter's hiring team. Optional `RECRUITER_MEMBERSHIPS` and `ORGANISATIONS` maps can explicitly group recruiters into a shared company, for example `{"recruiter@company.example":"company-a"}` and `{"company-a":"Company A"}`. |
-| Resend | Set `RESEND_API_KEY` and a verified `EMAIL_FROM`. Invitation jobs persist in the database and retry with a stable provider idempotency key. |
 | GitHub | Public repositories can be retrieved without a token. Set `GITHUB_TOKEN` for an appropriate read-only API allowance. Selected project context is pinned to a revision and includes bounded directory, dependency and source excerpts. |
 | Monitoring | Set `METRICS_TOKEN` for the protected internal metrics endpoint. Redis backs request limiting when `REDIS_URL` is set. |
 
@@ -139,7 +137,7 @@ Run `npm run build` and `npm run lint` in `frontend`. Browser test scripts and s
 
 With the development application running, `python smoke.py` from the backend folder exercises the actual HTTP and WebSocket services, including invitation, consent, transient voice, checkpoint recovery, report and decision. It refuses to run against live providers. `python measure_http.py` records a small authenticated HTTP baseline under `output/http-baseline.json`. It measures the list endpoint, with one concurrent client.
 
-`python check_live_providers.py` performs small live OpenAI Responses/ADK and Gnani TTS/STT calls with synthetic speech. It reads the root `.env` and writes `output/provider-check.json`. With `ELEVATEBOX_MODE=development` and `DEV_PROVIDERS=0`, `python live_smoke.py` synthesizes speech in memory and exercises lobby prewarming, live blueprint generation, question audio, transcription, a follow-up, reconnect recovery, report, removed-recording endpoint checks and a test recruiter decision. These checks use development identities and do not establish Google login, email delivery or human conversation quality.
+`python check_live_providers.py` performs small live OpenAI Responses/ADK and Gnani TTS/STT calls with synthetic speech. It reads the root `.env` and writes `output/provider-check.json`. With `ELEVATEBOX_MODE=development` and `DEV_PROVIDERS=0`, `python live_smoke.py` synthesizes speech in memory and exercises lobby prewarming, live blueprint generation, question audio, transcription, a follow-up, reconnect recovery, report, removed-recording endpoint checks and a test recruiter decision. These checks use development identities and do not establish Google login or human conversation quality.
 
 The candidate room warms a short greeting and the first question in parallel. Start interview becomes available when the greeting is ready, without waiting for first-question audio; greeting synthesis falls back to browser speech after five seconds. Follow-ups use the completed answer, role, resume and selected projects, with a 2.5-second reasoning limit and a topic-specific fallback. The greeting and questions use one resumed playback context, with per-message speech identifiers to keep captions and audio together. Microphone echo is suppressed during AI speech. Question numbers count actual new questions and survive reconnects; repeats and reminders retain the current number. After a follow-up limit is reached, the interviewer asks another main question while topic time remains. A short closing reserve keeps natural completion near the configured duration, and both natural and manual completion return the candidate to their dashboard. Interview phases, total time, topic time, follow-up limits and closing are controlled by the API. A section may set `allotted_seconds`; otherwise its `minutes` value is used. The section times must add up to the interview duration. Prewarmed audio is kept in process memory for 10 minutes, so run one API worker for the local demo; a shared cache is needed before distributing voice sessions across multiple API instances. Overall speech latency still depends on browser audio and provider/network latency.
 
@@ -151,7 +149,7 @@ The [verification record](docs/verification.md) lists the exercised flows, measu
 
 The development workflow has been exercised through browser microphone capture, refresh, backend restart, report viewing and a final decision. Automated tests also submit transcript fixtures, reject fabricated quotations, verify deterministic scoring and deny cross-candidate access.
 
-Live Gnani STT/TTS and OpenAI Responses/ADK passed synthetic account checks and a short integrated API workflow. Recruiter self-service, returning-account continuity and workspace isolation passed automated checks with mocked Google token exchange and verification. The production Google callback is registered and reaches Google's sign-in page; full account sign-in remains untested. Resend requires its key and a verified sender. Interview recording and S3 export have been removed. Conversation latency targets, interruption timing, human speech accuracy, fairness calibration and large concurrent load have not been established. Browser caption word timing uses the playback clock and approximate pacing for live PCM, with speech boundaries when available in development.
+Live Gnani STT/TTS and OpenAI Responses/ADK passed synthetic account checks and a short integrated API workflow. Recruiter self-service, returning-account continuity and workspace isolation passed automated checks with mocked Google token exchange and verification. The production Google callback is registered and reaches Google's sign-in page; full account sign-in remains untested. Interview recording and S3 export have been removed. Conversation latency targets, interruption timing, human speech accuracy, fairness calibration and large concurrent load have not been established. Browser caption word timing uses the playback clock and approximate pacing for live PCM, with speech boundaries when available in development.
 
 The runtime processes microphone frames in bounded memory without database writes per frame. Confirmed text and checkpoints persist through database operations run away from the audio event loop. `MAX_ACTIVE_INTERVIEWS` defaults to ten per API process; Redis currently supports shared HTTP rate limiting, not global voice admission. Multi-instance voice admission and durable worker separation remain growth work. In-flight, unconfirmed recognition can require the candidate to repeat a partial response after a provider failure. Natural-language relevance of recruiter-edited sections and comprehensive adversarial evaluation tests remain validation work.
 

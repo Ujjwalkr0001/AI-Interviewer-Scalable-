@@ -6,7 +6,7 @@ The [Hostinger frontend and AWS backend deployment](student-deployment-architect
 
 When a candidate starts an interview in the planned deployment, their connection is routed through a load balancer to one of several backend servers. Each server handles a portion of the live sessions. More backend servers can be added as demand grows, guided by active connections, memory use and response delays. Existing WebSocket sessions remain attached to their assigned server while additional servers accept new sessions.
 
-The integrated view connects this scaling flow to PostgreSQL recovery checkpoints, planned Redis admission, Gnani speech, ADK/OpenAI reasoning, GitHub project analysis and separate report/email workers. Live audio stays in bounded memory queues and is not recorded.
+The integrated view connects this scaling flow to PostgreSQL recovery checkpoints, planned Redis admission, Gnani speech, ADK/OpenAI reasoning, GitHub project analysis and separate report workers. Live audio stays in bounded memory queues and is not recorded.
 
 ```mermaid
 flowchart TB
@@ -30,11 +30,10 @@ flowchart TB
   ADK --> OpenAI[OpenAI reasoning]
   API --> GitHub[GitHub project analysis]
 
-  API --> Jobs[Durable report and email jobs]
+  API --> Jobs[Durable report jobs]
   Jobs --> Worker[Separate background workers]
   Worker --> PG
   Worker --> OpenAI
-  Worker --> Email[Resend email delivery]
 
   API1 -.-> Metrics[Monitor active connections, memory and response delays]
   API2 -.-> Metrics
@@ -57,7 +56,6 @@ flowchart LR
   API <--> Gnani[Gnani STT and TTS]
   Worker[Database job worker] --> PG
   Worker --> OpenAI
-  Worker --> Email[Resend]
   API --> GitHub[GitHub read-only analysis]
   API --> Metrics[Internal metrics and structured logs]
 ```
@@ -82,7 +80,7 @@ The legacy column name `interviews.recruiter_id` holds the organisation identifi
 
 ## Scaling roadmap
 
-Implemented foundations include a configurable single-process admission cap, bounded database pooling, database operations off the audio event loop, durable text checkpoints, a renewable interview lease, connection-scoped audio receipts, bounded transport queues, persistent email and evaluation jobs, provider request timeouts and background retries. Audio recordings and object storage are removed. The repository configuration is now set to ten sessions, but the live instance remains at three until its backend is restarted. Load and provider capacity at ten remain unverified.
+Implemented foundations include a configurable single-process admission cap, bounded database pooling, database operations off the audio event loop, durable text checkpoints, a renewable interview lease, connection-scoped audio receipts, bounded transport queues, persistent evaluation jobs, provider request timeouts and background retries. Audio recordings and object storage are removed. The repository configuration is now set to ten sessions, but the live instance remains at three until its backend is restarted. Load and provider capacity at ten remain unverified.
 
-Before increasing concurrency, measure event-loop lag, database pool wait, provider quotas, queue depth, memory and audio bandwidth. Before adding API replicas, split job execution from connection handling, add durable invitation job claims and implement shared voice admission. Redis currently supports shared HTTP request limits only. PostgreSQL remains authoritative for confirmed text and session ownership.
+Before increasing concurrency, measure event-loop lag, database pool wait, provider quotas, queue depth, memory and audio bandwidth. Before adding API replicas, split job execution from connection handling, add durable report job claims and implement shared voice admission. Redis currently supports shared HTTP request limits only. PostgreSQL remains authoritative for confirmed text and session ownership.
 The current implementation has no verified 10,000-session capacity. Live provider latency and cost need account-level measurements. The internal histogram endpoint reports real observations from the current process, with bounded in-memory samples. It is not a long-term metrics backend.

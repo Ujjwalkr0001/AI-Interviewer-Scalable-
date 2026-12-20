@@ -23,7 +23,7 @@ flowchart TB
   API -.->|Only if configured| Redis
 ```
 
-One backend codebase contains authentication, interview management, provider adapters, live voice orchestration and background report/email jobs. Live audio passes through bounded memory queues. No interview audio is written to PostgreSQL, files, S3 or another object bucket. Report playback and signed recording endpoints have been removed. Candidate camera data remains a local browser preview.
+One backend codebase contains authentication, interview management, provider adapters, live voice orchestration and background report jobs. Live audio passes through bounded memory queues. No interview audio is written to PostgreSQL, files, S3 or another object bucket. Report playback and signed recording endpoints have been removed. Candidate camera data remains a local browser preview.
 
 | Component | Initial implementation |
 | --- | --- |
@@ -88,11 +88,10 @@ flowchart TB
   ADK --> OpenAI[OpenAI reasoning]
   API --> GitHub[GitHub project analysis]
 
-  API --> Jobs[Durable report and email jobs]
+  API --> Jobs[Durable report jobs]
   Jobs --> Worker[Separate background workers]
   Worker --> PG
   Worker --> OpenAI
-  Worker --> Email[Resend email delivery]
 
   API1 -.-> Metrics[Monitor active connections, memory and response delays]
   API2 -.-> Metrics
@@ -101,7 +100,7 @@ flowchart TB
   Scale -.-> API3
 ```
 
-Before enabling replicas, implement shared admission, move jobs out of API startup and add durable job claims for invitations as well as reports. Keep PostgreSQL authoritative for session ownership and confirmed progress. A socket stays attached to its accepting server; new/recovered sockets can reach another server using saved state. Configure heartbeats, connection draining and proxy idle timeouts. ALB supports WebSockets natively. [AWS ALB support](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html).
+Before enabling replicas, implement shared admission, move jobs out of API startup and add durable report job claims. Keep PostgreSQL authoritative for session ownership and confirmed progress. A socket stays attached to its accepting server; new/recovered sockets can reach another server using saved state. Configure heartbeats, connection draining and proxy idle timeouts. ALB supports WebSockets natively. [AWS ALB support](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-listeners.html).
 
 Measure event-loop delay, open sessions, memory, database pool waits, provider errors and end-of-speech to first-audio latency. Derive safe per-instance admission from those measurements; scaling by CPU alone misses provider and connection limits. Additional servers do not increase Gnani/OpenAI account quotas. A larger PostgreSQL plan or RDS can be added when retention, throughput and budget require it.
 
