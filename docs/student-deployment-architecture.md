@@ -64,19 +64,32 @@ Gnani and OpenAI provider quota/latency acceptance remains account-specific. The
 
 Keep the first deployment at one application process and one EC2 instance. Its local admission cap is not safe to treat as a global cap across multiple processes. Redis currently backs HTTP counters only.
 
-When measured concurrency requires replicas:
+The planned architecture targets 10,000 concurrent interview users. When a candidate starts an interview, a load balancer routes their connection to one of several backend servers. Each server handles a portion of the live sessions. Active connections, memory use and response delays guide when to add more servers. This target still requires implementation and load testing.
 
 ```mermaid
 flowchart TB
   Browser[Browser: frontend loaded from Hostinger]
   ALB[AWS Application Load Balancer: api.example.com]
-  API[Multiple EC2 FastAPI voice/API replicas]
+  subgraph API[FastAPI backend servers]
+    API1[Backend server 1: live sessions]
+    API2[Backend server 2: live sessions]
+    API3[Additional backend servers as demand grows]
+  end
+  Metrics[Monitor active connections, memory and response delays]
+  Scale[Scaling decisions: add backend capacity]
   Redis[(Shared Redis: future global admission and transient coordination)]
   PG[(Shared PostgreSQL)]
   Worker[Separate durable report/email workers]
   Providers[Gnani STT/TTS and OpenAI]
   Browser <--> ALB
-  ALB <--> API
+  ALB <--> API1
+  ALB <--> API2
+  ALB <--> API3
+  API1 -.-> Metrics
+  API2 -.-> Metrics
+  API3 -.-> Metrics
+  Metrics --> Scale
+  Scale -.-> API3
   API <--> Redis
   API --> PG
   API <--> Providers

@@ -2,6 +2,27 @@
 
 The [Hostinger frontend and AWS backend deployment](student-deployment-architecture.md) is implemented as a deployable single-server configuration without interview recordings. See [deployment instructions](../deploy/aws/README.md). Public deployment and measured live capacity remain acceptance work.
 
+## Planned architecture for 10,000 concurrent interview users
+
+When a candidate starts an interview in the planned deployment, their connection is routed through a load balancer to one of several backend servers. Each server handles a portion of the live sessions. More backend servers can be added as demand grows, guided by active connections, memory use and response delays. Existing WebSocket sessions remain attached to their assigned server while additional servers accept new sessions.
+
+```mermaid
+flowchart LR
+  Candidate[Candidate starts interview] --> LB[Load balancer]
+  LB --> A[Backend server 1: live sessions]
+  LB --> B[Backend server 2: live sessions]
+  LB --> C[Additional backend servers as demand grows]
+  A -.-> M[Monitor active connections, memory and response delays]
+  B -.-> M
+  C -.-> M
+  M --> S[Scaling decisions: add backend capacity]
+  S -.-> C
+```
+
+This scalable architecture roadmap targets 10,000 concurrent interview users. That capacity remains unverified; shared admission, worker separation, database and provider capacity, and load testing are required before claiming it.
+
+## Current application components
+
 ```mermaid
 flowchart LR
   Browser[Next.js and Web Audio] --> API[FastAPI HTTP and WebSocket gateway]

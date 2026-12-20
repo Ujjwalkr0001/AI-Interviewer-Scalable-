@@ -4,31 +4,24 @@ elevateBox provides recruiter interview setup, candidate preparation, a voice ro
 
 ## Scalable architecture
 
-The application is designed with a scale path for large numbers of concurrent voice interviews. The current production deployment is a single EC2 instance with one API process. The repository now configures a per-process admission limit of ten interviews, but that limit is not a capacity benchmark; production remains at the previous limit until its backend is restarted. Capacity at ten or at 10,000 concurrent interviews has not been load-tested.
+elevateBox has a scalable architecture roadmap targeting **10,000 concurrent interview users**. In the planned deployment, when a candidate starts an interview, their connection is routed through a load balancer to one of several backend servers. Each server handles a portion of the live sessions, and more servers can be added as demand grows.
 
-The planned horizontal architecture routes persistent WebSocket voice sessions through an AWS Application Load Balancer to multiple FastAPI replicas. Shared admission and transient coordination use Redis, while PostgreSQL stores durable interview state, confirmed answers and checkpoints. Audio is streamed through bounded in-memory queues and is not recorded. Separate workers handle reports and email so those jobs do not block live voice sessions. Speech and reasoning provider quotas remain an independent scaling constraint.
+Monitoring tracks active connections, memory use and response delays to guide when to add backend capacity. Each live WebSocket stays connected to its assigned server; added servers accept new sessions.
 
 ```mermaid
 flowchart LR
-  Candidate[Candidate browser] -->|HTTPS website| Frontend[Next.js frontend]
-  Candidate -->|HTTPS and WebSocket API| ALB[AWS Application Load Balancer]
-  ALB <-->|HTTPS and WebSocket voice| API1[FastAPI replica]
-  ALB <-->|HTTPS and WebSocket voice| API2[FastAPI replica]
-  API1 --> Redis[(Redis: shared admission and transient coordination)]
-  API2 --> Redis
-  API1 --> DB[(PostgreSQL: durable text and checkpoints)]
-  API2 --> DB
-  API1 <-->|streamed speech| Speech[Gnani STT and TTS]
-  API2 <-->|streamed speech| Speech
-  API1 --> LLM[OpenAI reasoning]
-  API2 --> LLM
-  API1 --> Jobs[Durable report and email jobs]
-  API2 --> Jobs
-  Jobs --> Worker[Background workers]
-  Worker --> DB
+  Candidate[Candidate starts interview] --> LB[Load balancer]
+  LB --> A[Backend server 1: live sessions]
+  LB --> B[Backend server 2: live sessions]
+  LB --> C[Additional backend servers as demand grows]
+  A -.-> M[Monitor active connections, memory and response delays]
+  B -.-> M
+  C -.-> M
+  M --> S[Scaling decisions: add backend capacity]
+  S -.-> C
 ```
 
-Before claiming 10,000 simultaneous interviews, the system needs shared voice admission, separately deployed durable workers, provider quota planning, and staged load and soak tests. Autoscaling should use active WebSocket count, memory, event-loop delay, queue depth and provider latency alongside CPU.
+**Deployment status:** this diagram shows the planned scaling architecture. The current deployment uses one EC2 instance and one API process. The repository admission limit is ten; the last recorded live limit is three pending a backend restart. Supporting 10,000 concurrent interviews still requires shared admission, separate durable workers, sufficient database and provider capacity, and load testing. It is a design target, not verified capacity. See the [architecture and scaling roadmap](docs/architecture.md) for details.
 
 ## Run locally
 
