@@ -10,8 +10,8 @@ The planned horizontal architecture routes persistent WebSocket voice sessions t
 
 ```mermaid
 flowchart LR
-  Candidate[Candidate browser] --> Frontend[Next.js frontend]
-  Frontend --> ALB[AWS Application Load Balancer]
+  Candidate[Candidate browser] -->|HTTPS website| Frontend[Next.js frontend]
+  Candidate -->|HTTPS and WebSocket API| ALB[AWS Application Load Balancer]
   ALB <-->|HTTPS and WebSocket voice| API1[FastAPI replica]
   ALB <-->|HTTPS and WebSocket voice| API2[FastAPI replica]
   API1 --> Redis[(Redis: shared admission and transient coordination)]
